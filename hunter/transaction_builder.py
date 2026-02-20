@@ -138,9 +138,9 @@ class SweepPlan:
     utxos: List[UTXO]
     recovery_address: str
     total_input_sat: int
-    fee_sat: int
-    output_sat: int
-    fee_rate: float  # sat/vB
+    fee_sat: int        # always an integer number of satoshis
+    output_sat: int     # always an integer number of satoshis
+    fee_rate: float     # sat/vB (may be fractional)
 
     def summary(self) -> str:
         return (
@@ -198,7 +198,7 @@ class TransactionBuilder:
 
         input_types = [u.addr_type for u in utxos]
         vsize = estimate_tx_vsize(len(utxos), input_types)
-        fee_sat = vsize * self.config.fee_rate
+        fee_sat = int(round(vsize * self.config.fee_rate))
 
         total_input = sum(u.amount_sat for u in utxos)
         output_sat = total_input - fee_sat
