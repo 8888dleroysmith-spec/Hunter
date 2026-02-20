@@ -78,7 +78,7 @@ class HunterConfig:
 
     # Transaction building
     recovery_address: str = ""
-    fee_rate: int = DEFAULT_FEE_RATE
+    fee_rate: float = DEFAULT_FEE_RATE
     dust_threshold: int = DUST_THRESHOLD
     broadcast: bool = False  # safety default: do NOT auto-broadcast
 
