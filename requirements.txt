@@ -7,3 +7,10 @@ hashlib; python_version < "3"
 requests>=2.28.0
 pyserial>=3.5
 plyvel>=1.5.0
+# Optional — barcode/QR scanning (hunter/barcode_qr_scanner.py)
+pyzbar>=0.1.9
+Pillow>=10.0.0
+qrcode[pil]>=7.4.2
+# Web interface (hunter-web command)
+flask>=3.0.0
+werkzeug>=3.0.0

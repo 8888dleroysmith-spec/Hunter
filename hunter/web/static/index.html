@@ -1,0 +1,868 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Hunter — Barcode / QR Scanner</title>
+  <style>
+    /* ------------------------------------------------------------------ */
+    /* Design tokens                                                        */
+    /* ------------------------------------------------------------------ */
+    :root {
+      --bg:       #0f0f1a;
+      --surface:  #1a1a2e;
+      --surface2: #22223a;
+      --border:   #2e2e50;
+      --accent:   #5b8dee;
+      --text:     #dde1ec;
+      --text-dim: #8890a8;
+      --ok:       #2ecc71;
+      --warn:     #f39c12;
+      --danger:   #e74c3c;
+      --mono:     'Courier New', Courier, monospace;
+      --radius:   6px;
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Reset & base                                                         */
+    /* ------------------------------------------------------------------ */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      font-size: 14px;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Header                                                               */
+    /* ------------------------------------------------------------------ */
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+    header h1 { font-size: 18px; font-weight: 600; letter-spacing: .03em; }
+    header h1 span { color: var(--accent); }
+
+    #conn-badge {
+      margin-left: auto;
+      padding: 3px 10px;
+      border-radius: 100px;
+      font-size: 12px;
+      font-weight: 600;
+      background: var(--surface2);
+      color: var(--text-dim);
+      border: 1px solid var(--border);
+      transition: background .2s, color .2s;
+    }
+    #conn-badge.ok    { background: #1a3a2a; color: var(--ok);    border-color: var(--ok); }
+    #conn-badge.error { background: #3a1a1a; color: var(--danger); border-color: var(--danger); }
+
+    /* ------------------------------------------------------------------ */
+    /* Main layout                                                          */
+    /* ------------------------------------------------------------------ */
+    main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 320px 1fr;
+      grid-template-rows: auto auto auto auto;
+      gap: 0;
+    }
+
+    section {
+      padding: 20px 24px;
+      border-bottom: 1px solid var(--border);
+    }
+    section:nth-child(odd)  { border-right: 1px solid var(--border); }
+    .full-width { grid-column: 1 / -1; }
+
+    h2 {
+      font-size: 13px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: .08em;
+      color: var(--text-dim);
+      margin-bottom: 16px;
+    }
+    h2 .count {
+      font-weight: 400;
+      color: var(--accent);
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Form elements                                                        */
+    /* ------------------------------------------------------------------ */
+    fieldset {
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+      margin-bottom: 14px;
+    }
+    legend {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: .07em;
+      color: var(--text-dim);
+      padding: 0 6px;
+    }
+
+    input[type=text], input[type=file], select, textarea {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      color: var(--text);
+      padding: 7px 10px;
+      font-size: 13px;
+      width: 100%;
+      outline: none;
+    }
+    input[type=text]:focus, select:focus {
+      border-color: var(--accent);
+    }
+    input[type=file] { padding: 6px; cursor: pointer; }
+    select option { background: var(--surface2); }
+
+    button {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: var(--radius);
+      padding: 7px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity .15s;
+    }
+    button:hover { opacity: .85; }
+    button:active { opacity: .7; }
+    button.secondary {
+      background: var(--surface2);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    button.danger {
+      background: var(--danger);
+    }
+    button:disabled { opacity: .4; cursor: not-allowed; }
+
+    label.check {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--text-dim);
+      cursor: pointer;
+    }
+    input[type=checkbox] { accent-color: var(--accent); }
+
+    .row { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+    .row > * { flex-shrink: 0; }
+    .row > input[type=text], .row > select { flex: 1; }
+
+    /* ------------------------------------------------------------------ */
+    /* Strategy radios                                                      */
+    /* ------------------------------------------------------------------ */
+    .strategy-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .strategy-opt {
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 8px 10px;
+      cursor: pointer;
+      transition: border-color .15s, background .15s;
+    }
+    .strategy-opt:has(input:checked) {
+      border-color: var(--accent);
+      background: #1a2040;
+    }
+    .strategy-opt input { display: none; }
+    .strategy-opt .label { font-size: 13px; font-weight: 600; }
+    .strategy-opt .desc  { font-size: 11px; color: var(--text-dim); margin-top: 2px; }
+
+    /* ------------------------------------------------------------------ */
+    /* Held inputs                                                          */
+    /* ------------------------------------------------------------------ */
+    #held-list { margin-bottom: 10px; }
+    .held-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 8px;
+      background: var(--surface2);
+      border-radius: var(--radius);
+      margin-bottom: 6px;
+      font-size: 12px;
+    }
+    .held-key  { font-weight: 600; color: var(--text-dim); min-width: 80px; }
+    .held-val  { font-family: var(--mono); flex: 1; overflow: hidden; text-overflow: ellipsis; }
+    .held-del  {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--text-dim);
+      padding: 2px 6px;
+      font-size: 11px;
+    }
+    .held-del:hover { border-color: var(--danger); color: var(--danger); }
+    .held-empty { color: var(--text-dim); font-size: 12px; font-style: italic; }
+
+    /* ------------------------------------------------------------------ */
+    /* Upload drop zones                                                    */
+    /* ------------------------------------------------------------------ */
+    .drop-zone {
+      border: 2px dashed var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      text-align: center;
+      transition: border-color .15s, background .15s;
+      cursor: pointer;
+      margin-bottom: 10px;
+    }
+    .drop-zone.dragover { border-color: var(--accent); background: #1a2040; }
+    .drop-zone .dz-icon { font-size: 28px; display: block; margin-bottom: 6px; }
+    .drop-zone .dz-label { font-size: 12px; color: var(--text-dim); }
+    .drop-zone .dz-fname { font-size: 12px; color: var(--accent); margin-top: 4px; }
+    .drop-zone input[type=file] {
+      position: absolute;
+      width: 0; height: 0;
+      opacity: 0; pointer-events: none;
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Layer cards                                                          */
+    /* ------------------------------------------------------------------ */
+    #layers-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .layer-card {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px 14px;
+      min-width: 200px;
+      max-width: 280px;
+    }
+    .layer-card .lc-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .lc-icon {
+      width: 28px; height: 28px;
+      border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 12px; font-weight: 700;
+      flex-shrink: 0;
+    }
+    .lc-icon.barcode { background: #2a3a1a; color: #7ecb7e; border: 1px solid #3a5a2a; }
+    .lc-icon.qr_code { background: #1a2a3a; color: #7eb8ec; border: 1px solid #2a4a6a; }
+    .lc-idx    { font-size: 11px; color: var(--text-dim); }
+    .lc-held   { margin-left: auto; font-size: 10px; background: #3a3a1a; color: #d4b44a; border-radius: 4px; padding: 1px 5px; }
+    .lc-data   { font-family: var(--mono); font-size: 12px; word-break: break-all; color: var(--text); }
+    .layers-empty { color: var(--text-dim); font-style: italic; font-size: 13px; }
+
+    /* ------------------------------------------------------------------ */
+    /* Assembled panel                                                      */
+    /* ------------------------------------------------------------------ */
+    #assembled-box {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin-bottom: 12px;
+      min-height: 60px;
+      transition: border-color .2s;
+    }
+    #assembled-box.has-key { border-color: var(--accent); }
+    #assembled-masked {
+      font-family: var(--mono);
+      font-size: 15px;
+      flex: 1;
+      word-break: break-all;
+      color: var(--text);
+    }
+    #assembled-masked.empty { color: var(--text-dim); font-style: italic; font-size: 13px; font-family: inherit; }
+
+    /* Key-type badges */
+    .badge {
+      padding: 3px 10px;
+      border-radius: 100px;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: .06em;
+      flex-shrink: 0;
+    }
+    .badge-wif      { background: #1a3a2a; color: #2ecc71; border: 1px solid #2ecc71; }
+    .badge-hex      { background: #1a2a3a; color: #5b8dee; border: 1px solid #5b8dee; }
+    .badge-mnemonic { background: #2a1a3a; color: #9b59b6; border: 1px solid #9b59b6; }
+    .badge-unknown  { background: var(--surface2); color: var(--text-dim); border: 1px solid var(--border); }
+
+    .assembled-actions { display: flex; gap: 8px; }
+
+    /* ------------------------------------------------------------------ */
+    /* QR generator                                                         */
+    /* ------------------------------------------------------------------ */
+    #qr-gen-img {
+      display: block;
+      max-width: 200px;
+      margin-top: 12px;
+      border-radius: var(--radius);
+      image-rendering: pixelated;
+      border: 3px solid #fff;
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Layer result feedback                                                */
+    /* ------------------------------------------------------------------ */
+    .layer-result {
+      margin-top: 8px;
+      padding: 8px 10px;
+      border-radius: var(--radius);
+      font-size: 12px;
+      font-family: var(--mono);
+      border: 1px solid transparent;
+    }
+    .layer-result.ok    { background: #1a3a2a; border-color: var(--ok);    color: var(--ok); }
+    .layer-result.error { background: #3a1a1a; border-color: var(--danger); color: var(--danger); }
+    .hidden { display: none !important; }
+
+    /* ------------------------------------------------------------------ */
+    /* Toast                                                                */
+    /* ------------------------------------------------------------------ */
+    #toast {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      background: var(--danger);
+      color: #fff;
+      padding: 10px 16px;
+      border-radius: var(--radius);
+      font-size: 13px;
+      font-weight: 600;
+      z-index: 9999;
+      transition: opacity .3s;
+      opacity: 0;
+      pointer-events: none;
+    }
+    #toast.visible { opacity: 1; }
+
+    /* ------------------------------------------------------------------ */
+    /* Footer                                                               */
+    /* ------------------------------------------------------------------ */
+    footer {
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      padding: 10px 24px;
+      font-size: 11px;
+      color: var(--text-dim);
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+
+<!-- ======================================================== HEADER -->
+<header>
+  <h1>Hunter — <span>Barcode / QR</span> Scanner</h1>
+  <span id="conn-badge">Connecting…</span>
+</header>
+
+<!-- ======================================================== MAIN -->
+<main>
+
+  <!-- ===================== LEFT COL: Session Controls -->
+  <section id="session-panel">
+    <h2>Session Controls</h2>
+
+    <!-- Strategy -->
+    <fieldset>
+      <legend>Assembly Strategy</legend>
+      <div class="strategy-grid">
+        <label class="strategy-opt">
+          <input type="radio" name="strategy" value="concatenate" checked>
+          <div class="label">Concatenate</div>
+          <div class="desc">barcode + qr</div>
+        </label>
+        <label class="strategy-opt">
+          <input type="radio" name="strategy" value="interleave">
+          <div class="label">Interleave</div>
+          <div class="desc">alternating chars</div>
+        </label>
+        <label class="strategy-opt">
+          <input type="radio" name="strategy" value="xor">
+          <div class="label">XOR</div>
+          <div class="desc">byte XOR (hex)</div>
+        </label>
+        <label class="strategy-opt">
+          <input type="radio" name="strategy" value="replace">
+          <div class="label">Replace</div>
+          <div class="desc">latest layer wins</div>
+        </label>
+      </div>
+    </fieldset>
+
+    <!-- Held inputs -->
+    <fieldset>
+      <legend>Held Inputs</legend>
+      <div id="held-list"><span class="held-empty">No held inputs</span></div>
+      <form id="held-form">
+        <input type="text" id="held-key-input" placeholder="key name  (e.g. recovery_address)" required>
+        <div class="row" style="margin-top:8px">
+          <input type="text" id="held-val-input" placeholder="value" required>
+          <button type="submit">Hold</button>
+        </div>
+      </form>
+    </fieldset>
+
+    <!-- Reset -->
+    <fieldset>
+      <legend>Reset</legend>
+      <div class="row">
+        <button id="btn-reset-soft" class="secondary">Reset Layers</button>
+        <button id="btn-reset-hard" class="danger">Reset All</button>
+      </div>
+      <div style="margin-top:6px; font-size:11px; color:var(--text-dim)">
+        "Reset Layers" keeps held inputs. "Reset All" clears everything.
+      </div>
+    </fieldset>
+  </section>
+
+  <!-- ===================== RIGHT COL: Scan Layers -->
+  <section id="scan-panel">
+    <h2>Scan Layers</h2>
+
+    <!-- Barcode upload -->
+    <fieldset>
+      <legend>Layer 1 — Barcode Image</legend>
+      <div class="drop-zone" id="barcode-dz">
+        <input type="file" id="barcode-file" accept="image/*">
+        <span class="dz-icon">&#9646;&#9646;&#9646;</span>
+        <div class="dz-label">Click or drop barcode image</div>
+        <div class="dz-fname" id="barcode-fname"></div>
+      </div>
+      <div class="row">
+        <label class="check">
+          <input type="checkbox" id="barcode-held"> held
+        </label>
+        <button id="btn-scan-barcode">Scan Barcode</button>
+      </div>
+      <div id="barcode-result" class="layer-result hidden"></div>
+    </fieldset>
+
+    <!-- QR upload -->
+    <fieldset>
+      <legend>Layer 2 — QR Code Image</legend>
+      <div class="drop-zone" id="qr-dz">
+        <input type="file" id="qr-file" accept="image/*">
+        <span class="dz-icon">&#9632;&#9744;</span>
+        <div class="dz-label">Click or drop QR code image</div>
+        <div class="dz-fname" id="qr-fname"></div>
+      </div>
+      <div class="row">
+        <label class="check">
+          <input type="checkbox" id="qr-held"> held
+        </label>
+        <button id="btn-scan-qr">Scan QR Code</button>
+      </div>
+      <div id="qr-result" class="layer-result hidden"></div>
+    </fieldset>
+
+    <!-- Manual entry -->
+    <fieldset>
+      <legend>Manual / Raw Entry</legend>
+      <input type="text" id="raw-data" placeholder="Paste decoded text here">
+      <div class="row">
+        <select id="raw-type">
+          <option value="BARCODE">BARCODE</option>
+          <option value="QR_CODE" selected>QR_CODE</option>
+        </select>
+        <label class="check">
+          <input type="checkbox" id="raw-held"> held
+        </label>
+        <button id="btn-scan-raw">Add Layer</button>
+      </div>
+      <div id="raw-result" class="layer-result hidden"></div>
+    </fieldset>
+  </section>
+
+  <!-- ===================== FULL WIDTH: Active Layers -->
+  <section class="full-width" id="layers-section">
+    <h2>Active Layers <span class="count">(<span id="layer-count">0</span>)</span></h2>
+    <div id="layers-list"><span class="layers-empty">No layers yet — scan a barcode or QR code above.</span></div>
+  </section>
+
+  <!-- ===================== FULL WIDTH: Assembled Key -->
+  <section class="full-width" id="assembled-section">
+    <h2>Assembled Key</h2>
+    <div id="assembled-box">
+      <span id="assembled-masked" class="empty">— scan layers to assemble —</span>
+      <span id="key-type-badge" class="badge badge-unknown">unknown</span>
+    </div>
+    <div class="assembled-actions">
+      <button id="btn-assemble" class="secondary">Refresh Assembly</button>
+    </div>
+  </section>
+
+  <!-- ===================== FULL WIDTH: QR Generator -->
+  <section class="full-width" id="qr-gen-section">
+    <h2>Generate QR Code</h2>
+    <div class="row">
+      <input type="text" id="qr-gen-data" placeholder="Data to encode as QR code">
+      <select id="qr-gen-ec" style="width:auto;flex:0 0 auto">
+        <option value="L">L — 7%</option>
+        <option value="M">M — 15%</option>
+        <option value="Q">Q — 25%</option>
+        <option value="H" selected>H — 30%</option>
+      </select>
+      <button id="btn-gen-qr">Generate</button>
+    </div>
+    <img id="qr-gen-img" src="" alt="Generated QR code" style="display:none">
+  </section>
+
+</main>
+
+<!-- ======================================================== FOOTER -->
+<footer>Hunter v0.1.0 — local tool, not for production use &nbsp;|&nbsp; raw key material is never sent to this page</footer>
+
+<!-- ======================================================== TOAST -->
+<div id="toast"></div>
+
+<!-- ======================================================== JS -->
+<script>
+  'use strict';
+
+  /* ------------------------------------------------------------------ */
+  /* API helpers                                                          */
+  /* ------------------------------------------------------------------ */
+  function apiGet(path) {
+    return fetch(path).then(function(r) { return r.json(); });
+  }
+  function apiPost(path, body) {
+    return fetch(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    }).then(function(r) { return r.json(); });
+  }
+  function apiPostForm(path, fd) {
+    return fetch(path, { method: 'POST', body: fd }).then(function(r) { return r.json(); });
+  }
+  function apiDelete(path) {
+    return fetch(path, { method: 'DELETE' }).then(function(r) { return r.json(); });
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Toast                                                                */
+  /* ------------------------------------------------------------------ */
+  var _toastTimer = null;
+  function showError(msg) {
+    var t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('visible');
+    if (_toastTimer) clearTimeout(_toastTimer);
+    _toastTimer = setTimeout(function() { t.classList.remove('visible'); }, 4000);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Layer result feedback                                                */
+  /* ------------------------------------------------------------------ */
+  function showLayerResult(elId, ok, text) {
+    var el = document.getElementById(elId);
+    el.textContent = text;
+    el.className = 'layer-result ' + (ok ? 'ok' : 'error');
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Render helpers                                                       */
+  /* ------------------------------------------------------------------ */
+  function renderHeldInputs(held) {
+    var el = document.getElementById('held-list');
+    var keys = Object.keys(held);
+    if (keys.length === 0) {
+      el.innerHTML = '<span class="held-empty">No held inputs</span>';
+      return;
+    }
+    el.innerHTML = '';
+    keys.forEach(function(k) {
+      var div = document.createElement('div');
+      div.className = 'held-item';
+      div.innerHTML =
+        '<span class="held-key">' + esc(k) + '</span>' +
+        '<span class="held-val">' + esc(held[k]) + '</span>' +
+        '<button class="held-del" data-key="' + esc(k) + '">&#x2715;</button>';
+      el.appendChild(div);
+    });
+  }
+
+  function renderLayers(layers) {
+    var el = document.getElementById('layers-list');
+    document.getElementById('layer-count').textContent = layers.length;
+    if (layers.length === 0) {
+      el.innerHTML = '<span class="layers-empty">No layers yet — scan a barcode or QR code above.</span>';
+      return;
+    }
+    el.innerHTML = '';
+    layers.forEach(function(l) {
+      var iconClass = l.scan_type === 'BARCODE' ? 'barcode' : 'qr_code';
+      var iconText  = l.scan_type === 'BARCODE' ? 'B' : 'Q';
+      var div = document.createElement('div');
+      div.className = 'layer-card';
+      div.innerHTML =
+        '<div class="lc-header">' +
+          '<div class="lc-icon ' + iconClass + '">' + iconText + '</div>' +
+          '<span class="lc-idx">#' + l.layer_index + ' &middot; ' + l.scan_type + '</span>' +
+          (l.held ? '<span class="lc-held">held</span>' : '') +
+        '</div>' +
+        '<div class="lc-data">' + esc(l.masked_data) + '</div>';
+      el.appendChild(div);
+    });
+  }
+
+  function renderAssembled(assembled) {
+    var maskedEl = document.getElementById('assembled-masked');
+    var badgeEl  = document.getElementById('key-type-badge');
+    var boxEl    = document.getElementById('assembled-box');
+
+    if (!assembled.available) {
+      maskedEl.textContent = '— scan layers to assemble —';
+      maskedEl.className = 'empty';
+      boxEl.classList.remove('has-key');
+      badgeEl.textContent = 'unknown';
+      badgeEl.className = 'badge badge-unknown';
+      return;
+    }
+    maskedEl.textContent = assembled.masked;
+    maskedEl.className = '';
+    boxEl.classList.add('has-key');
+    var kt = assembled.key_type || 'unknown';
+    badgeEl.textContent = kt;
+    badgeEl.className = 'badge badge-' + kt;
+  }
+
+  function renderStrategy(strategy) {
+    var radios = document.querySelectorAll('input[name=strategy]');
+    radios.forEach(function(r) { r.checked = (r.value === strategy); });
+  }
+
+  function esc(s) {
+    return String(s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Refresh state from server                                            */
+  /* ------------------------------------------------------------------ */
+  function refreshState() {
+    return apiGet('/api/state').then(function(state) {
+      var badge = document.getElementById('conn-badge');
+      badge.textContent = 'Connected';
+      badge.className = 'ok';
+      renderStrategy(state.strategy);
+      renderHeldInputs(state.held_inputs);
+      renderLayers(state.layers);
+      renderAssembled(state.assembled);
+    }).catch(function() {
+      var badge = document.getElementById('conn-badge');
+      badge.textContent = 'Offline';
+      badge.className = 'error';
+    });
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Drop zone setup                                                      */
+  /* ------------------------------------------------------------------ */
+  function setupDropZone(dzId, fileInputId, fnameId) {
+    var dz = document.getElementById(dzId);
+    var fi = document.getElementById(fileInputId);
+    var fn = document.getElementById(fnameId);
+
+    dz.addEventListener('click', function() { fi.click(); });
+    fi.addEventListener('change', function() {
+      if (fi.files && fi.files[0]) { fn.textContent = fi.files[0].name; }
+    });
+    dz.addEventListener('dragover', function(e) {
+      e.preventDefault();
+      dz.classList.add('dragover');
+    });
+    dz.addEventListener('dragleave', function() {
+      dz.classList.remove('dragover');
+    });
+    dz.addEventListener('drop', function(e) {
+      e.preventDefault();
+      dz.classList.remove('dragover');
+      if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+        // Transfer dropped file to the hidden file input
+        var dt = new DataTransfer();
+        dt.items.add(e.dataTransfer.files[0]);
+        fi.files = dt.files;
+        fn.textContent = e.dataTransfer.files[0].name;
+      }
+    });
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Scan image (barcode or QR)                                           */
+  /* ------------------------------------------------------------------ */
+  function scanImage(fileInputId, heldCheckId, resultId) {
+    var fi   = document.getElementById(fileInputId);
+    var held = document.getElementById(heldCheckId).checked;
+
+    if (!fi.files || !fi.files[0]) {
+      showError('No file selected');
+      return;
+    }
+    var fd = new FormData();
+    fd.append('file', fi.files[0]);
+    fd.append('held', held ? 'true' : 'false');
+
+    apiPostForm('/api/scan/image', fd).then(function(data) {
+      if (data.ok) {
+        showLayerResult(resultId, true, 'Layer ' + data.layer.layer_index + ' added: ' + data.layer.masked_data);
+        refreshState();
+      } else {
+        showLayerResult(resultId, false, data.error || 'Unknown error');
+        showError(data.error || 'Scan failed');
+      }
+    }).catch(function(e) {
+      showLayerResult(resultId, false, 'Network error: ' + e.message);
+      showError('Network error');
+    });
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Event wiring                                                         */
+  /* ------------------------------------------------------------------ */
+  document.addEventListener('DOMContentLoaded', function() {
+
+    /* Drop zones */
+    setupDropZone('barcode-dz', 'barcode-file', 'barcode-fname');
+    setupDropZone('qr-dz',      'qr-file',      'qr-fname');
+
+    /* Strategy change */
+    document.querySelectorAll('input[name=strategy]').forEach(function(radio) {
+      radio.addEventListener('change', function() {
+        apiPost('/api/strategy', { strategy: radio.value }).then(function(d) {
+          if (!d.ok) showError(d.error || 'Strategy change failed');
+          refreshState();
+        });
+      });
+    });
+
+    /* Scan barcode image */
+    document.getElementById('btn-scan-barcode').addEventListener('click', function() {
+      scanImage('barcode-file', 'barcode-held', 'barcode-result');
+    });
+
+    /* Scan QR image */
+    document.getElementById('btn-scan-qr').addEventListener('click', function() {
+      scanImage('qr-file', 'qr-held', 'qr-result');
+    });
+
+    /* Raw / manual entry */
+    document.getElementById('btn-scan-raw').addEventListener('click', function() {
+      var data = document.getElementById('raw-data').value.trim();
+      if (!data) { showError('Enter some data first'); return; }
+      var scanType = document.getElementById('raw-type').value;
+      var held     = document.getElementById('raw-held').checked;
+      apiPost('/api/scan/raw', { data: data, scan_type: scanType, held: held })
+        .then(function(d) {
+          if (d.ok) {
+            showLayerResult('raw-result', true, 'Layer ' + d.layer.layer_index + ' added: ' + d.layer.masked_data);
+            document.getElementById('raw-data').value = '';
+            refreshState();
+          } else {
+            showLayerResult('raw-result', false, d.error || 'Unknown error');
+            showError(d.error || 'Failed to add layer');
+          }
+        });
+    });
+
+    /* Held inputs form */
+    document.getElementById('held-form').addEventListener('submit', function(e) {
+      e.preventDefault();
+      var key   = document.getElementById('held-key-input').value.trim();
+      var value = document.getElementById('held-val-input').value;
+      if (!key || !value) return;
+      apiPost('/api/held', { key: key, value: value }).then(function(d) {
+        if (d.ok) {
+          document.getElementById('held-key-input').value = '';
+          document.getElementById('held-val-input').value = '';
+          refreshState();
+        } else {
+          showError(d.error || 'Failed to hold input');
+        }
+      });
+    });
+
+    /* Held input delete — delegated */
+    document.getElementById('held-list').addEventListener('click', function(e) {
+      var btn = e.target.closest('.held-del');
+      if (!btn) return;
+      var key = btn.getAttribute('data-key');
+      apiDelete('/api/held/' + encodeURIComponent(key)).then(refreshState);
+    });
+
+    /* Assemble */
+    document.getElementById('btn-assemble').addEventListener('click', function() {
+      refreshState();
+    });
+
+    /* Reset soft */
+    document.getElementById('btn-reset-soft').addEventListener('click', function() {
+      apiPost('/api/reset', { clear_held: false }).then(function() {
+        refreshState();
+      });
+    });
+
+    /* Reset hard */
+    document.getElementById('btn-reset-hard').addEventListener('click', function() {
+      if (!confirm('Clear all layers AND all held inputs?')) return;
+      apiPost('/api/reset', { clear_held: true }).then(function() {
+        refreshState();
+      });
+    });
+
+    /* Generate QR */
+    document.getElementById('btn-gen-qr').addEventListener('click', function() {
+      var data = document.getElementById('qr-gen-data').value;
+      if (!data) { showError('Enter data to encode'); return; }
+      var ec = document.getElementById('qr-gen-ec').value;
+      apiPost('/api/generate_qr', { data: data, error_correction: ec })
+        .then(function(d) {
+          if (d.ok) {
+            var img = document.getElementById('qr-gen-img');
+            img.src = d.data_uri;
+            img.style.display = 'block';
+          } else {
+            showError(d.error || 'QR generation failed');
+          }
+        });
+    });
+
+    /* Initial load */
+    refreshState();
+  });
+</script>
+</body>
+</html>
