@@ -15,10 +15,13 @@ setup(
         "requests>=2.28.0",
         "pyserial>=3.5",
         "plyvel>=1.5.0",
+        "flask>=3.0.0",
+        "werkzeug>=3.0.0",
     ],
     entry_points={
         "console_scripts": [
             "hunter=hunter.recovery_engine:main",
+            "hunter-web=hunter.web.app:main",
         ],
     },
 )
