@@ -22,6 +22,12 @@ import sys
 import time
 from typing import List, Optional
 
+from hunter.barcode_qr_scanner import (
+    BarcodeQRScanner,
+    LayerStrategy,
+    ScanType,
+    detect_key_type,
+)
 from hunter.config import HunterConfig
 from hunter.key_recovery import (
     DerivedAddress,
@@ -52,9 +58,86 @@ def _signal_handler(signum, frame):
 # Core pipeline
 # ---------------------------------------------------------------------------
 
+def _import_from_scanner(
+    args: argparse.Namespace,
+    all_addresses: List[DerivedAddress],
+) -> None:
+    """Assemble a key from layered barcode/QR scans and import it."""
+    if not getattr(args, "barcode_image", None) and not getattr(args, "qr_image", None):
+        return
+
+    strategy = LayerStrategy(getattr(args, "layer_strategy", "concatenate"))
+    scanner = BarcodeQRScanner(strategy=strategy)
+
+    # Hold the recovery address so it is never mixed into the assembled key.
+    if getattr(args, "recovery_address", None):
+        scanner.hold_input("recovery_address", args.recovery_address,
+                           visible_prefix=6, visible_suffix=6)
+        logger.info(
+            "Held recovery_address: %s",
+            scanner.held_inputs_masked()["recovery_address"],
+        )
+
+    # Layer 1 — barcode (typically the first fragment / mask key)
+    if getattr(args, "barcode_image", None):
+        layer = scanner.scan_image(args.barcode_image)
+        if layer is None:
+            logger.error("No barcode found in %s — aborting scan-layer import",
+                         args.barcode_image)
+            return
+        logger.info("Barcode layer: %s", scanner.mask(layer.raw_data))
+
+    # Layer 2 — QR code (typically the main / second fragment)
+    if getattr(args, "qr_image", None):
+        layer = scanner.scan_image(args.qr_image)
+        if layer is None:
+            logger.error("No QR code found in %s — aborting scan-layer import",
+                         args.qr_image)
+            return
+        logger.info("QR layer: %s", scanner.mask(layer.raw_data))
+
+    assembled = scanner.assemble_key()
+    if not assembled:
+        logger.error("Scan layer assembly produced an empty key — skipping")
+        return
+
+    key_type = detect_key_type(assembled)
+    logger.info(
+        "Assembled key (strategy=%s, type=%s): %s",
+        strategy.value,
+        key_type,
+        scanner.mask(assembled),
+    )
+
+    if key_type == "wif":
+        addrs = import_wif(assembled)
+        all_addresses.extend(addrs)
+    elif key_type == "hex":
+        addrs = import_hex_key(assembled)
+        all_addresses.extend(addrs)
+    elif key_type == "mnemonic":
+        passphrase = getattr(args, "passphrase", "") or ""
+        max_idx = getattr(args, "max_index", None)
+        addrs = derive_addresses_from_seed(
+            mnemonic=assembled,
+            passphrase=passphrase,
+            gap_limit=20,
+            max_index=max_idx or 20,
+        )
+        all_addresses.extend(addrs)
+    else:
+        logger.error(
+            "Assembled scan-layer data has unknown key type — cannot import. "
+            "Check your layer strategy and image files."
+        )
+
+
 def import_keys(args: argparse.Namespace, config: HunterConfig) -> List[DerivedAddress]:
     """Import keys from all specified sources and derive addresses."""
     all_addresses: List[DerivedAddress] = []
+
+    # Layered barcode + QR scan import
+    _import_from_scanner(args, all_addresses)
 
     # BIP39 seed
     if args.seed:
@@ -258,6 +341,37 @@ def build_parser() -> argparse.ArgumentParser:
     key_group.add_argument("--hex-key", type=str, nargs="+", help="Raw hex private key(s)")
     key_group.add_argument("--wallet-dat", type=str, help="Path to wallet.dat file")
     key_group.add_argument("--max-index", type=int, help="Max derivation index to scan")
+
+    # Layered barcode + QR scan import
+    scan_group = parser.add_argument_group(
+        "Layered scan import (barcode + QR)",
+        description=(
+            "Import a key by layering a barcode scan and a QR code scan. "
+            "Neither image alone contains the full key. "
+            "Sensitive values are masked in all log output. "
+            "The recovery address is held constant and never included in the assembled key."
+        ),
+    )
+    scan_group.add_argument(
+        "--barcode-image", type=str, metavar="PATH",
+        help="Image file containing a barcode (layer 1 / mask fragment)",
+    )
+    scan_group.add_argument(
+        "--qr-image", type=str, metavar="PATH",
+        help="Image file containing a QR code (layer 2 / main fragment)",
+    )
+    scan_group.add_argument(
+        "--layer-strategy",
+        choices=["concatenate", "interleave", "xor", "replace"],
+        default="concatenate",
+        help=(
+            "How to combine the barcode and QR layers into one key. "
+            "concatenate (default): barcode_data + qr_data. "
+            "interleave: characters alternate between layers. "
+            "xor: byte-wise XOR (layers must encode hex). "
+            "replace: QR layer overrides the barcode layer."
+        ),
+    )
 
     # Recovery target
     parser.add_argument("--recovery-address", type=str, required=True,
